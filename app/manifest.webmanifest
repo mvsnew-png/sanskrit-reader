@@ -1,0 +1,11 @@
+{
+  "name": "Sanskrit Reader",
+  "short_name": "Sanskrit",
+  "description": "Read Sanskrit from photos of printed pages, in any Indic script.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fbf7f0",
+  "theme_color": "#7a2e0e",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

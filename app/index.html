@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sanskrit Reader</title>
+  <meta name="theme-color" content="#7a2e0e">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="vendor/sanscript.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <h1>Sanskrit Reader</h1>
+    <nav>
+      <button data-view="read" class="tab active">Read</button>
+      <button data-view="library" class="tab">Library</button>
+      <button data-view="settings" class="tab">Settings</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- READ -->
+    <section id="view-read" class="view">
+      <div class="card">
+        <h2>1. Page</h2>
+        <p class="hint">Take a photo of a printed page, flat and in good light, or upload an image.</p>
+        <div class="row">
+          <label class="button primary">
+            Take photo or choose image
+            <input id="image-input" type="file" accept="image/*" capture="environment" hidden>
+          </label>
+          <button id="ocr-button" class="button" disabled>Read the page</button>
+        </div>
+        <img id="preview" alt="" hidden>
+        <p id="ocr-status" class="status" role="status"></p>
+      </div>
+
+      <div class="card">
+        <div class="row spread">
+          <h2>2. Text</h2>
+          <div class="row">
+            <label>Show in
+              <select id="script-select"></select>
+            </label>
+            <button id="edit-button" class="button small">Edit</button>
+          </div>
+        </div>
+        <p class="hint">Tap any word for its split, grammar and meaning. Use Edit to correct reading mistakes (in Devanagari).</p>
+        <div id="text-view" class="sanskrit" lang="sa"></div>
+        <textarea id="text-edit" class="sanskrit" lang="sa" rows="10" hidden
+          placeholder="Text appears here after reading a page. You can also paste Devanagari text."></textarea>
+        <div class="row">
+          <input id="title-input" type="text" placeholder="Title (for the library)">
+          <button id="save-button" class="button">Save to library</button>
+          <button id="speak-button" class="button">Read aloud</button>
+          <button id="download-button" class="button">Download .txt</button>
+        </div>
+      </div>
+
+      <div class="card" id="explain-card" hidden>
+        <h2>3. Word</h2>
+        <div id="explain"></div>
+      </div>
+    </section>
+
+    <!-- LIBRARY -->
+    <section id="view-library" class="view" hidden>
+      <div class="card">
+        <h2>Saved texts</h2>
+        <p class="hint">Saved on this device only. Saved texts open without internet.</p>
+        <ul id="library-list" class="list"></ul>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="view-settings" class="view" hidden>
+      <div class="card">
+        <h2>Gemini API key</h2>
+        <p class="hint">Reading pages and explaining words uses Google's Gemini API. Get a free key at
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.
+          The key is stored only in this browser and sent only to Google.</p>
+        <div class="row">
+          <input id="key-input" type="password" placeholder="Paste API key" autocomplete="off">
+          <button id="key-save" class="button primary">Save and load models</button>
+        </div>
+        <p id="key-status" class="status" role="status"></p>
+        <label>Model
+          <select id="model-select"></select>
+        </label>
+      </div>
+      <div class="card">
+        <h2>Meanings language</h2>
+        <select id="language-select"></select>
+      </div>
+      <div class="card">
+        <h2>About</h2>
+        <p class="hint">Prototype. Page reading and word analysis come from an AI model and can be wrong;
+          check important readings against the printed text.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

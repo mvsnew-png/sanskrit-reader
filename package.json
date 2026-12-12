@@ -1,0 +1,12 @@
+{
+  "name": "sanskrit-reader",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Read Sanskrit from photos of printed pages, manuscripts and palm leaves.",
+  "scripts": {
+    "test": "node --test",
+    "start": "npx --yes http-server app -p 8080 -c-1",
+    "cer": "node tools/cer.mjs"
+  }
+}
