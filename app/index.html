@@ -78,6 +78,28 @@
     <!-- SETTINGS -->
     <section id="view-settings" class="view" hidden>
       <div class="card">
+        <h2>AI engine</h2>
+        <p class="hint">Choose what reads the pages and explains the words.</p>
+        <select id="provider-select">
+          <option value="gemini">Google Gemini (online, needs an API key)</option>
+          <option value="ollama">Ollama (free, runs on your own computer)</option>
+        </select>
+      </div>
+      <div class="card" id="ollama-settings" hidden>
+        <h2>Ollama</h2>
+        <p class="hint">Works on the computer where Ollama runs, not on a phone. One-time setup:
+          install a vision model with <code>ollama pull qwen3-vl:8b</code>, and allow this site by setting
+          <code>OLLAMA_ORIGINS</code> to <code id="ollama-origin"></code>, then restart Ollama.</p>
+        <div class="row">
+          <input id="ollama-url" type="text" placeholder="http://localhost:11434">
+          <button id="ollama-connect" class="button primary">Connect and load models</button>
+        </div>
+        <p id="ollama-status" class="status" role="status"></p>
+        <label>Model
+          <select id="ollama-model"></select>
+        </label>
+      </div>
+      <div class="card" id="gemini-settings">
         <h2>Gemini API key</h2>
         <p class="hint">Reading pages and explaining words uses Google's Gemini API. Get a free key at
           <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.

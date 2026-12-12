@@ -16,8 +16,11 @@ const state = {
   title: store.get('currentTitle', ''),
   script: store.get('script', 'devanagari'),
   language: store.get('language', 'English'),
+  provider: store.get('provider', 'gemini'),     // 'gemini' or 'ollama'
   key: store.get('apiKey', ''),
   model: store.get('model', ''),
+  ollamaUrl: store.get('ollamaUrl', 'http://localhost:11434'),
+  ollamaModel: store.get('ollamaModel', ''),
   imageData: null,                               // { mime, base64 }
   editing: false,
 };
@@ -36,7 +39,56 @@ function status(el, msg, isError = false) {
   el.classList.toggle('error', isError);
 }
 
-// ---------- Gemini ----------
+// ---------- AI providers ----------
+// ask(prompt, { image, json }) sends one request to the chosen provider and returns its text.
+async function ask(prompt, { image = null, json = false } = {}) {
+  if (state.provider === 'ollama') return ollama(prompt, { image, json });
+  const parts = image ? [{ inline_data: { mime_type: image.mime, data: image.base64 } }, { text: prompt }] : [{ text: prompt }];
+  return gemini(parts, { json });
+}
+
+const ollamaBase = () => state.ollamaUrl.replace(/\/+$/, '');
+function ollamaNetworkError() {
+  return new Error(
+    `Could not reach Ollama at ${state.ollamaUrl}. Check that Ollama is running on this computer, ` +
+    `that it allows this site (set OLLAMA_ORIGINS to include ${location.origin}, then restart Ollama), ` +
+    'and that you allowed local network access if the browser asked.',
+  );
+}
+
+async function ollama(prompt, { image, json }) {
+  if (!state.ollamaModel) throw new Error('Choose an Ollama model in Settings first.');
+  let res;
+  try {
+    res = await fetch(`${ollamaBase()}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: state.ollamaModel,
+        messages: [{ role: 'user', content: prompt, ...(image ? { images: [image.base64] } : {}) }],
+        stream: false,
+        ...(json ? { format: 'json' } : {}),
+        options: { temperature: 0 },
+      }),
+    });
+  } catch {
+    throw ollamaNetworkError();
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `Ollama request failed (${res.status})`);
+  const text = data?.message?.content || '';
+  if (!text) throw new Error('Ollama returned no text. Try again or choose another model.');
+  return text;
+}
+
+async function loadOllamaModels() {
+  let res;
+  try { res = await fetch(`${ollamaBase()}/api/tags`); } catch { throw ollamaNetworkError(); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`Ollama answered with an error (${res.status})`);
+  return (data.models || []).map((m) => m.name);
+}
+
 async function gemini(parts, { json = false } = {}) {
   if (!state.key) throw new Error('Add your Gemini API key in Settings first.');
   if (!state.model) throw new Error('Choose a model in Settings first.');
@@ -98,12 +150,11 @@ $('image-input').addEventListener('change', async (e) => {
 $('ocr-button').addEventListener('click', async () => {
   if (!state.imageData) return;
   $('ocr-button').disabled = true;
-  status($('ocr-status'), 'Reading the page… this can take 10 to 30 seconds.');
+  status($('ocr-status'), state.provider === 'ollama'
+    ? 'Reading the page on this computer… this can take one to several minutes.'
+    : 'Reading the page… this can take 10 to 30 seconds.');
   try {
-    const text = await gemini([
-      { inline_data: { mime_type: state.imageData.mime, data: state.imageData.base64 } },
-      { text: ocrPrompt() },
-    ]);
+    const text = await ask(ocrPrompt(), { image: state.imageData });
     setText(text.replace(/^```\w*\n?|```$/g, '').trim());
     status($('ocr-status'), 'Done. Check the text against the page and correct it with Edit if needed.');
   } catch (err) {
@@ -166,7 +217,7 @@ async function explainWord(word, line) {
   card.hidden = false;
   out.innerHTML = `<p class="sanskrit">${escapeHtml(show(word))}<span class="roman">${escapeHtml(roman(word))}</span></p><p class="status">Analysing…</p>`;
   try {
-    const reply = await gemini([{ text: explainPrompt(word, line, state.language) }], { json: true });
+    const reply = await ask(explainPrompt(word, line, state.language), { json: true });
     const a = parseJsonLoose(reply);
     const rows = (a.parts || []).map((p) => `
       <tr>
@@ -254,6 +305,41 @@ fillSelect($('script-select'), SCRIPTS, state.script);
 fillSelect($('language-select'), LANGUAGES, state.language);
 if (state.model) fillSelect($('model-select'), [state.model], state.model);
 $('key-input').value = state.key;
+$('ollama-url').value = state.ollamaUrl;
+$('provider-select').value = state.provider;
+if (state.ollamaModel) fillSelect($('ollama-model'), [state.ollamaModel], state.ollamaModel);
+$('ollama-origin').textContent = location.origin;
+function showProvider() {
+  $('gemini-settings').hidden = state.provider !== 'gemini';
+  $('ollama-settings').hidden = state.provider !== 'ollama';
+}
+showProvider();
+$('provider-select').addEventListener('change', (e) => {
+  state.provider = e.target.value;
+  store.set('provider', state.provider);
+  showProvider();
+});
+$('ollama-model').addEventListener('change', (e) => {
+  state.ollamaModel = e.target.value;
+  store.set('ollamaModel', state.ollamaModel);
+});
+$('ollama-connect').addEventListener('click', async () => {
+  state.ollamaUrl = $('ollama-url').value.trim() || 'http://localhost:11434';
+  store.set('ollamaUrl', state.ollamaUrl);
+  status($('ollama-status'), 'Connecting…');
+  try {
+    const models = await loadOllamaModels();
+    if (!models.length) throw new Error('Ollama is running but has no models. Run: ollama pull qwen3-vl:8b');
+    if (!models.includes(state.ollamaModel)) {
+      state.ollamaModel = models.find((m) => /vl|vision|gemma|llava|ocr/i.test(m)) || models[0];
+    }
+    store.set('ollamaModel', state.ollamaModel);
+    fillSelect($('ollama-model'), models, state.ollamaModel);
+    status($('ollama-status'), `Connected. ${models.length} models found; using ${state.ollamaModel}. Pick a vision model to read pages.`);
+  } catch (err) {
+    status($('ollama-status'), err.message, true);
+  }
+});
 
 $('script-select').addEventListener('change', (e) => {
   state.script = e.target.value;
@@ -293,7 +379,7 @@ function switchView(name) {
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => switchView(t.dataset.view)));
 
 renderText();
-if (!state.key) switchView('settings');
+if (state.provider === 'gemini' ? !state.key : !state.ollamaModel) switchView('settings');
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
