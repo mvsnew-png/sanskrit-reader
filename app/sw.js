@@ -1,5 +1,5 @@
 // Caches the app shell so saved texts, script switching and the library work offline.
-const CACHE = 'sanskrit-reader-v2';
+const CACHE = 'sanskrit-reader-v3';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'lib.js', 'vendor/sanscript.js', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', (e) => {

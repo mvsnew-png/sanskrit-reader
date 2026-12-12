@@ -41,10 +41,11 @@ function status(el, msg, isError = false) {
 
 // ---------- AI providers ----------
 // ask(prompt, { image, json }) sends one request to the chosen provider and returns its text.
-async function ask(prompt, { image = null, json = false } = {}) {
-  if (state.provider === 'ollama') return ollama(prompt, { image, json });
+// onText(textSoFar) is called as text streams in (Ollama only); signal cancels the request.
+async function ask(prompt, { image = null, json = false, signal, onText } = {}) {
+  if (state.provider === 'ollama') return ollama(prompt, { image, json, signal, onText });
   const parts = image ? [{ inline_data: { mime_type: image.mime, data: image.base64 } }, { text: prompt }] : [{ text: prompt }];
-  return gemini(parts, { json });
+  return gemini(parts, { json, signal });
 }
 
 const ollamaBase = () => state.ollamaUrl.replace(/\/+$/, '');
@@ -56,7 +57,7 @@ function ollamaNetworkError() {
   );
 }
 
-async function ollama(prompt, { image, json }) {
+async function ollama(prompt, { image, json, signal, onText }) {
   if (!state.ollamaModel) throw new Error('Choose an Ollama model in Settings first.');
   let res;
   try {
@@ -66,17 +67,39 @@ async function ollama(prompt, { image, json }) {
       body: JSON.stringify({
         model: state.ollamaModel,
         messages: [{ role: 'user', content: prompt, ...(image ? { images: [image.base64] } : {}) }],
-        stream: false,
+        stream: true,
         ...(json ? { format: 'json' } : {}),
         options: { temperature: 0 },
       }),
+      signal,
     });
-  } catch {
+  } catch (err) {
+    if (err.name === 'AbortError') throw err;
     throw ollamaNetworkError();
   }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || `Ollama request failed (${res.status})`);
-  const text = data?.message?.content || '';
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data?.error || `Ollama request failed (${res.status})`);
+  }
+  // Ollama streams one JSON object per line; collect the text as it arrives.
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const chunk = JSON.parse(line);
+      if (chunk.error) throw new Error(chunk.error);
+      text += chunk.message?.content || '';
+      onText?.(text);
+    }
+  }
   if (!text) throw new Error('Ollama returned no text. Try again or choose another model.');
   return text;
 }
@@ -89,7 +112,7 @@ async function loadOllamaModels() {
   return (data.models || []).map((m) => m.name);
 }
 
-async function gemini(parts, { json = false } = {}) {
+async function gemini(parts, { json = false, signal } = {}) {
   if (!state.key) throw new Error('Add your Gemini API key in Settings first.');
   if (!state.model) throw new Error('Choose a model in Settings first.');
   const body = {
@@ -100,6 +123,7 @@ async function gemini(parts, { json = false } = {}) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': state.key },
     body: JSON.stringify(body),
+    signal,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error?.message || `Gemini request failed (${res.status})`);
@@ -119,10 +143,10 @@ async function loadModels() {
 }
 
 // ---------- image capture ----------
-async function readImage(file) {
+async function readImage(file, max) {
   // Downscale large photos to keep requests small; keep enough detail for small print.
+  // Local models on a laptop CPU get a smaller image, which is much faster to process.
   const bitmap = await createImageBitmap(file);
-  const max = 2400;
   const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(bitmap.width * scale);
@@ -136,7 +160,8 @@ $('image-input').addEventListener('change', async (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
   try {
-    const img = await readImage(file);
+    const img = await readImage(file, 2400);
+    state.imageFile = file;
     state.imageData = img;
     $('preview').src = img.url;
     $('preview').hidden = false;
@@ -147,22 +172,59 @@ $('image-input').addEventListener('change', async (e) => {
   }
 });
 
+// ---------- progress while a page is read ----------
+const clock = (ms) => { const t = Math.floor(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+let ocrAbort = null;
+
 $('ocr-button').addEventListener('click', async () => {
   if (!state.imageData) return;
+  const local = state.provider === 'ollama';
+  const started = Date.now();
+  let lettersSoFar = 0;
+  const update = () => {
+    const elapsed = clock(Date.now() - started);
+    let msg;
+    if (lettersSoFar > 0) msg = `Writing the text… ${elapsed} · ${lettersSoFar} letters so far`;
+    else if (local) msg = `Looking at the page… ${elapsed}. On a laptop without a graphics card this step can take several minutes before any text appears.`;
+    else msg = `Reading the page… ${elapsed} (usually 10 to 30 seconds)`;
+    status($('ocr-status'), msg);
+  };
+  ocrAbort = new AbortController();
   $('ocr-button').disabled = true;
-  status($('ocr-status'), state.provider === 'ollama'
-    ? 'Reading the page on this computer… this can take one to several minutes.'
-    : 'Reading the page… this can take 10 to 30 seconds.');
+  $('cancel-button').hidden = false;
+  $('progress').hidden = false;
+  update();
+  const timer = setInterval(update, 1000);
   try {
-    const text = await ask(ocrPrompt(), { image: state.imageData });
+    const image = local && state.imageFile ? await readImage(state.imageFile, 1280) : state.imageData;
+    const text = await ask(ocrPrompt(), {
+      image,
+      signal: ocrAbort.signal,
+      onText: (t) => { lettersSoFar = Array.from(t).length; renderPreview(t); update(); },
+    });
     setText(text.replace(/^```\w*\n?|```$/g, '').trim());
-    status($('ocr-status'), 'Done. Check the text against the page and correct it with Edit if needed.');
+    status($('ocr-status'), `Done in ${clock(Date.now() - started)}. Check the text against the page and correct it with Edit if needed.`);
   } catch (err) {
-    status($('ocr-status'), err.message, true);
+    if (err.name === 'AbortError') {
+      renderText();
+      status($('ocr-status'), 'Cancelled.');
+    } else {
+      status($('ocr-status'), err.message, true);
+    }
   } finally {
+    clearInterval(timer);
+    ocrAbort = null;
     $('ocr-button').disabled = false;
+    $('cancel-button').hidden = true;
+    $('progress').hidden = true;
   }
 });
+$('cancel-button').addEventListener('click', () => ocrAbort?.abort());
+
+// Show text as it streams in, without saving it yet.
+function renderPreview(text) {
+  $('text-view').textContent = text;
+}
 
 // ---------- text display ----------
 function renderText() {
@@ -216,6 +278,11 @@ async function explainWord(word, line) {
   const out = $('explain');
   card.hidden = false;
   out.innerHTML = `<p class="sanskrit">${escapeHtml(show(word))}<span class="roman">${escapeHtml(roman(word))}</span></p><p class="status">Analysing…</p>`;
+  const started = Date.now();
+  const tick = setInterval(() => {
+    const st = out.querySelector('.status');
+    if (st && !st.classList.contains('error')) st.textContent = `Analysing… ${clock(Date.now() - started)}`;
+  }, 1000);
   try {
     const reply = await ask(explainPrompt(word, line, state.language), { json: true });
     const a = parseJsonLoose(reply);
@@ -236,6 +303,8 @@ async function explainWord(word, line) {
   } catch (err) {
     out.querySelector('.status').textContent = err.message;
     out.querySelector('.status').classList.add('error');
+  } finally {
+    clearInterval(tick);
   }
 }
 

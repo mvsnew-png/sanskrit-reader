@@ -33,7 +33,9 @@
             <input id="image-input" type="file" accept="image/*" capture="environment" hidden>
           </label>
           <button id="ocr-button" class="button" disabled>Read the page</button>
+          <button id="cancel-button" class="button" hidden>Cancel</button>
         </div>
+        <div id="progress" class="progress" hidden><div></div></div>
         <img id="preview" alt="" hidden>
         <p id="ocr-status" class="status" role="status"></p>
       </div>

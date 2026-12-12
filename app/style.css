@@ -69,3 +69,8 @@ textarea { width: 100%; }
 .list li { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .list .open { background: none; border: 0; color: var(--accent); font: inherit; cursor: pointer; text-align: left; padding: 0; }
 label { display: inline-flex; gap: 6px; align-items: center; }
+
+.progress { height: 6px; border-radius: 3px; background: var(--accent-soft); overflow: hidden; margin-top: 12px; }
+.progress div { height: 100%; width: 30%; border-radius: 3px; background: var(--accent); animation: slide 1.4s ease-in-out infinite; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .progress div { animation: none; width: 100%; opacity: 0.5; } }
